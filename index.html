@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Marshmallow Duel — Modern Retro Edition</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud-bar">
+        <div class="player-badge p1">
+          <span class="dot"></span>
+          <span class="label" id="p1-name">PERCY</span>
+          <span class="score" id="p1-score">0</span>
+          <span class="item-pill" id="p1-item">—</span>
+        </div>
+
+        <div class="center-meta">
+          <div class="title-chip">MARSHMALLOW DUEL</div>
+          <div class="round-chip" id="round-info">FIRST TO 5 • ROUND 1</div>
+        </div>
+
+        <div class="player-badge p2">
+          <span class="item-pill" id="p2-item">—</span>
+          <span class="score" id="p2-score">0</span>
+          <span class="label" id="p2-name">CLIFFORD (CPU)</span>
+          <span class="dot"></span>
+        </div>
+      </header>
+
+      <main class="stage-wrap">
+        <div class="crt-frame">
+          <canvas id="game-canvas" width="384" height="224"></canvas>
+          <div class="scanlines" aria-hidden="true"></div>
+
+          <div class="overlay" id="overlay">
+            <!-- SCREEN 1: CLASSIC BLUE-TO-RED MAIN MENU -->
+            <div class="overlay-card dos-gradient-box" id="screen-main">
+              <div class="eyebrow">1997 DOS CLASSIC • MODERN RETRO EDITION</div>
+              <h1 class="logo-title">MARSHMALLOW <span>DUEL</span></h1>
+
+              <div class="matchup-picker">
+                <div class="fighter-select p1-sel">
+                  <span class="micro-label">RED FIGHTER (P1)</span>
+                  <select id="select-p1"></select>
+                </div>
+                <div class="vs-badge">VS</div>
+                <div class="fighter-select p2-sel">
+                  <span class="micro-label">BLUE FIGHTER (P2 / CPU)</span>
+                  <select id="select-p2"></select>
+                </div>
+              </div>
+
+              <div class="dos-menu-list">
+                <button class="dos-menu-item primary" id="btn-begin-bot">
+                  <span class="oval-cursor"></span> Begin Match (1P vs CPU)
+                </button>
+                <button class="dos-menu-item" id="btn-begin-local">
+                  <span class="oval-cursor"></span> Begin Match (2P Same Keyboard)
+                </button>
+                <button class="dos-menu-item" id="btn-view-fighters">
+                  <span class="oval-cursor"></span> View Fighters &amp; Career Stats
+                </button>
+                <button class="dos-menu-item" id="btn-instructions">
+                  <span class="oval-cursor"></span> Instructions &amp; 12 Pod Weapons
+                </button>
+                <button class="dos-menu-item" id="btn-menu-sound">
+                  <span class="oval-cursor"></span> <span id="menu-sound-label">Sound: On</span>
+                </button>
+              </div>
+
+              <div class="settings-strip">
+                <span class="micro-label">PODS:</span>
+                <button class="chip active" data-pack="full12">FULL 12</button>
+                <button class="chip" data-pack="classic6">CLASSIC 6</button>
+                <span class="sep">|</span>
+                <span class="micro-label">CPU:</span>
+                <button class="chip active" data-diff="chill">CHILL</button>
+                <button class="chip" data-diff="fierce">FIERCE</button>
+                <span class="sep">|</span>
+                <span class="micro-label">SERIES:</span>
+                <button class="chip active" data-win="5">FIRST TO 5</button>
+                <button class="chip" data-win="10">FIRST TO 10</button>
+              </div>
+            </div>
+
+            <!-- SCREEN 2: VIEW FIGHTERS LEADERBOARD -->
+            <div class="overlay-card dos-gradient-box hidden" id="screen-fighters">
+              <div class="screen-header">
+                <div>
+                  <div class="eyebrow">CAREER ROSTER &amp; LEADERBOARD</div>
+                  <h2 class="screen-title">VIEW FIGHTERS</h2>
+                </div>
+                <button class="chip" id="btn-back-fighters">← BACK</button>
+              </div>
+
+              <div class="stud-banner" id="stud-banner">
+                <div class="stud-label">THE ULTIMATE STUD</div>
+                <div class="stud-name" id="stud-name">* Percival *</div>
+                <div class="stud-gap" id="stud-gap">(GAP/C of 0)</div>
+              </div>
+
+              <div class="roster-table-wrap">
+                <table class="roster-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Rank</th>
+                      <th>W</th>
+                      <th>L</th>
+                      <th>S</th>
+                      <th>FIDS</th>
+                      <th>GAP/C</th>
+                    </tr>
+                  </thead>
+                  <tbody id="roster-tbody"></tbody>
+                </table>
+              </div>
+
+              <div class="roster-actions">
+                <input
+                  type="text"
+                  id="new-fighter-input"
+                  maxlength="12"
+                  placeholder="Recruit new fighter..."
+                />
+                <button class="chip active" id="btn-add-fighter">+ RECRUIT</button>
+                <button class="chip danger" id="btn-reset-stats">RESET STATS</button>
+              </div>
+            </div>
+
+            <!-- SCREEN 3: INSTRUCTIONS & 12 WEAPONS -->
+            <div class="overlay-card dos-gradient-box hidden" id="screen-instructions">
+              <div class="screen-header">
+                <div>
+                  <div class="eyebrow">HOW TO DUEL</div>
+                  <h2 class="screen-title">INSTRUCTIONS</h2>
+                </div>
+                <button class="chip" id="btn-back-instructions">← BACK</button>
+              </div>
+
+              <div class="controls-grid">
+                <div class="ctrl-box p1-box">
+                  <div class="ctrl-title">PLAYER 1 (RED)</div>
+                  <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move / Climb / Duck</div>
+                  <div><kbd>Q</kbd> (or <kbd>E</kbd>) Action / Use Pod</div>
+                </div>
+                <div class="ctrl-box p2-box">
+                  <div class="ctrl-title">PLAYER 2 (BLUE)</div>
+                  <div><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> (or Arrows) Move</div>
+                  <div><kbd>U</kbd> (or <kbd>/</kbd> / <kbd>Enter</kbd>) Action</div>
+                </div>
+              </div>
+
+              <div class="weapons-scroll">
+                <div class="weapon-group-title">BASE 6 SHAREWARE PODS</div>
+                <div class="weapon-grid">
+                  <div><strong>Gun:</strong> Horizontal bullet (duckable!)</div>
+                  <div><strong>1000 Volts:</strong> Lethal electric touch</div>
+                  <div><strong>Invisibility:</strong> Near-invisible mind games</div>
+                  <div><strong>Mine:</strong> Proximity blast destroys girders</div>
+                  <div><strong>T.N.T:</strong> Huge fused blast craters arena</div>
+                  <div><strong>Death (Skull):</strong> Deadly hazard pod — dodge it!</div>
+                </div>
+
+                <div class="weapon-group-title">FULL-VERSION 6 PODS</div>
+                <div class="weapon-grid">
+                  <div><strong>Boots:</strong> Super-high jump boost</div>
+                  <div><strong>Grenade:</strong> Bouncing arcing explosive</div>
+                  <div><strong>Puck:</strong> Nuke puck skims ledges &amp; gaps</div>
+                  <div><strong>Warp:</strong> Random platform teleport</div>
+                  <div><strong>Chute:</strong> Hold Up falling for slow glide</div>
+                  <div><strong>Hook:</strong> Grappling hook pulls you to safety</div>
+                </div>
+
+                <div class="stat-legend">
+                  <strong>FIDS:</strong> Falls in the Drink (marshmallow pit plunges) &nbsp;•&nbsp;
+                  <strong>GAP/C:</strong> Global Assess. of Performance Over Career &nbsp;•&nbsp;
+                  <strong>Ranks:</strong> Rookie → Amature → Gladiator → Warrior → Knight → Veteran
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="toolbar">
+        <button class="tool-btn" id="btn-menu">Menu (Esc)</button>
+        <button class="tool-btn" id="btn-next-arena">New Arena (R)</button>
+        <button class="tool-btn" id="btn-mute">Sound: ON (M)</button>
+        <button class="tool-btn" id="btn-crt">CRT Glow: ON</button>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
