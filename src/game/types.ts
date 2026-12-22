@@ -1,4 +1,4 @@
-export type GameMode = 'bot' | 'local';
+export type GameMode = 'bot' | 'local' | 'online';
 export type BotDifficulty = 'chill' | 'fierce';
 export type WeaponPack = 'full12' | 'classic6';
 

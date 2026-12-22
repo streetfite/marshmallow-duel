@@ -1,6 +1,7 @@
 import { Arena } from './arena';
 import { RetroAudio } from './audio';
 import { BotBrain } from './bot';
+import type { ArenaSnapshot, NetEventSfx, WorldSnapshot } from './net';
 import { computeRank, RosterManager } from './roster';
 import {
   GAME_WIDTH,
@@ -40,6 +41,7 @@ export class GameEngine {
 
   public players: [Player, Player];
   public fighterIds: [string, string] = ['percy', 'clifford'];
+  public p2OverrideName: string | null = null;
   public scores: [number, number] = [0, 0];
   public mode: GameMode = 'bot';
   public botDifficulty: BotDifficulty = 'chill';
@@ -68,6 +70,14 @@ export class GameEngine {
   public shakeStrength = 0;
   public hitstopTimer = 0;
 
+  // Online sync queues (drained by host when broadcasting 30Hz snapshots)
+  public netArenaDirty = false;
+  private netTick = 0;
+  private netDestroyedTiles: Array<[number, number]> = [];
+  private netSfxQueue: NetEventSfx[] = [];
+  private netSplashQueue: Array<[number, number, number]> = [];
+  private netTextQueue: Array<{ x: number; y: number; text: string; color: string }> = [];
+
   private nextEntityId = 1;
   private podSpawnTimer = PICKUP_CONFIG.FIRST_SPAWN_DELAY;
 
@@ -82,7 +92,7 @@ export class GameEngine {
     return {
       id,
       profileId: profile.id,
-      name: profile.name,
+      name: id === 1 && this.p2OverrideName ? this.p2OverrideName : profile.name,
       color: id === 0 ? '#ff4d6d' : '#38e8ff',
       glowColor: id === 0 ? 'rgba(255,77,109,0.55)' : 'rgba(56,232,255,0.55)',
       x: spawn.x,
@@ -127,6 +137,7 @@ export class GameEngine {
     weaponPack: WeaponPack;
     p1FighterId: string;
     p2FighterId: string;
+    p2OverrideName?: string | null;
   }): void {
     this.audio.unlock();
     this.mode = opts.mode;
@@ -134,27 +145,31 @@ export class GameEngine {
     this.winTarget = opts.winTarget;
     this.weaponPack = opts.weaponPack;
     this.fighterIds = [opts.p1FighterId, opts.p2FighterId];
+    this.p2OverrideName = opts.p2OverrideName ?? null;
     this.scores = [0, 0];
     this.roundNumber = 1;
     this.winnerId = null;
 
     this.arena.generate();
+    this.netArenaDirty = true;
     this.resetRoundEntities();
 
     // Classic Marshmallow Duel matchup splash screen ("Percy vs. Clifford")!
     const p1 = this.roster.getById(this.fighterIds[0]);
     const p2 = this.roster.getById(this.fighterIds[1]);
+    const p2Display = this.p2OverrideName ?? p2.name;
     this.phase = 'matchup';
     this.phaseTimer = ROUND_CONFIG.MATCHUP_DURATION;
-    this.roundBanner = `${p1.name.toUpperCase()} vs. ${p2.name.toUpperCase()}`;
-    this.roundSubtext = `${computeRank(p1)}  •  FIRST TO ${this.winTarget}  •  ${computeRank(p2)}`;
+    this.roundBanner = `${p1.name.toUpperCase()} vs. ${p2Display.toUpperCase()}`;
+    this.roundSubtext = `${computeRank(p1)}  •  FIRST TO ${this.winTarget}  •  ${this.p2OverrideName ? 'Challenger' : computeRank(p2)}`;
     this.seriesLine = `${this.weaponPack === 'classic6' ? 'CLASSIC 6 WEAPONS' : 'FULL 12 ARSENAL'}  •  ${this.arena.arenaName}`;
-    this.audio.roundStart();
+    this.playSfx('roundStart');
   }
 
   public startNewRound(regenerateArena = true): void {
     if (regenerateArena) {
       this.arena.generate();
+      this.netArenaDirty = true;
     }
     this.resetRoundEntities();
     this.phase = 'intro';
@@ -162,7 +177,7 @@ export class GameEngine {
     this.roundBanner = `ROUND ${this.roundNumber}`;
     this.roundSubtext = this.arena.arenaName;
     this.seriesLine = this.formatSeriesLine();
-    this.audio.roundStart();
+    this.playSfx('roundStart');
   }
 
   private resetRoundEntities(): void {
@@ -466,7 +481,7 @@ export class GameEngine {
           p.vy = p.bootsTimer > 0 ? PHYSICS.BOOTS_JUMP_VELOCITY * 0.88 : PHYSICS.POLE_JUMP_VY;
           p.jumpBufferTimer = 0;
           p.squash = 1.18;
-          this.audio.jump(p.bootsTimer > 0);
+          this.playSfx('jump', p.bootsTimer > 0);
           this.spawnDust(p.x, p.y - 4, 4);
         } else {
           if (input.up) {
@@ -527,7 +542,7 @@ export class GameEngine {
       p.coyoteTimer = 0;
       p.jumpBufferTimer = 0;
       p.squash = superJump ? 1.24 : 1.16;
-      this.audio.jump(superJump);
+      this.playSfx('jump', superJump);
       this.spawnDust(p.x, p.y, superJump ? 8 : 5, superJump ? '#ffd166' : '#cbd5e1');
     }
 
@@ -611,7 +626,7 @@ export class GameEngine {
         g.timer = 0.45;
         p.onPole = false;
         p.grounded = false;
-        this.audio.hookLatch();
+        this.playSfx('hookLatch');
         this.spawnDust(g.x, g.y, 6, '#ffd166');
       }
     } else {
@@ -663,19 +678,19 @@ export class GameEngine {
     const p1Zaps = p1.voltsTimer > 0;
     const p2Zaps = p2.voltsTimer > 0;
     if (p1Zaps && !p2Zaps) {
-      this.audio.zap();
+      this.playSfx('zap');
       this.killPlayer(p2, '1000 VOLTS!', false);
       this.spawnText(p2.x, p2.y - 16, '1000V ZAP!', '#38e8ff');
       return;
     }
     if (p2Zaps && !p1Zaps) {
-      this.audio.zap();
+      this.playSfx('zap');
       this.killPlayer(p1, '1000 VOLTS!', false);
       this.spawnText(p1.x, p1.y - 16, '1000V ZAP!', '#38e8ff');
       return;
     }
     if (p1Zaps && p2Zaps && p1.bumpCooldown <= 0 && p2.bumpCooldown <= 0) {
-      this.audio.zap();
+      this.playSfx('zap');
       this.spawnText((p1.x + p2.x) / 2, Math.min(p1.y, p2.y) - 18, 'DISCHARGE!', '#ffffff');
     }
 
@@ -708,7 +723,7 @@ export class GameEngine {
       p2.vy = PHYSICS.STOMP_BOOST_VY;
       p2.dazeTimer = PHYSICS.DAZE_DURATION;
       p2.squash = 0.78;
-      this.audio.bump(true);
+      this.playSfx('bump', true);
       this.triggerShake(4.2, 0.14);
       this.hitstopTimer = ROUND_CONFIG.HITSTOP_BUMP;
       this.spawnText(midX, midY - 6, 'STOMP!', '#ffd166');
@@ -720,7 +735,7 @@ export class GameEngine {
       p1.vy = PHYSICS.STOMP_BOOST_VY;
       p1.dazeTimer = PHYSICS.DAZE_DURATION;
       p1.squash = 0.78;
-      this.audio.bump(true);
+      this.playSfx('bump', true);
       this.triggerShake(4.2, 0.14);
       this.hitstopTimer = ROUND_CONFIG.HITSTOP_BUMP;
       this.spawnText(midX, midY - 6, 'STOMP!', '#ffd166');
@@ -733,7 +748,7 @@ export class GameEngine {
       p2.squash = 0.85;
       p1.dazeTimer = 0.18;
       p2.dazeTimer = 0.18;
-      this.audio.bump(false);
+      this.playSfx('bump', false);
       this.triggerShake(2.6, 0.1);
       this.hitstopTimer = ROUND_CONFIG.HITSTOP_BUMP * 0.7;
       this.spawnText(midX, midY - 6, 'BOING!', '#fff4f8');
@@ -779,7 +794,7 @@ export class GameEngine {
       p.vx -= p.facing * 26;
       p.ammo -= 1;
       if (p.ammo <= 0) p.heldItem = null;
-      this.audio.shoot();
+      this.playSfx('shoot');
       this.triggerShake(1.8, 0.07);
       for (let i = 0; i < 6; i++) {
         this.spawnParticle({
@@ -808,7 +823,7 @@ export class GameEngine {
       });
       p.heldItem = null;
       p.ammo = 0;
-      this.audio.mineDrop();
+      this.playSfx('mineDrop');
       this.spawnText(p.x, p.y - 18, 'MINE SET', '#ff4d6d');
     } else if (p.heldItem === 'tnt') {
       this.tnts.push({
@@ -821,7 +836,7 @@ export class GameEngine {
       });
       p.heldItem = null;
       p.ammo = 0;
-      this.audio.tntPlace();
+      this.playSfx('tntPlace');
       this.spawnText(p.x, p.y - 18, 'T.N.T LIT!', '#ff4d6d');
     } else if (p.heldItem === 'grenade') {
       this.grenades.push({
@@ -836,7 +851,7 @@ export class GameEngine {
       });
       p.heldItem = null;
       p.ammo = 0;
-      this.audio.grenadeThrow();
+      this.playSfx('grenadeThrow');
       this.spawnText(p.x, p.y - 18, 'FRAG OUT!', '#a6ff4d');
     } else if (p.heldItem === 'puck') {
       this.pucks.push({
@@ -851,7 +866,7 @@ export class GameEngine {
       });
       p.heldItem = null;
       p.ammo = 0;
-      this.audio.puckLaunch();
+      this.playSfx('puckLaunch');
       this.spawnText(p.x, p.y - 18, 'NUKE PUCK!', '#a6ff4d');
     } else if (p.heldItem === 'warp') {
       const spots = this.arena.getSafeWarpSpots();
@@ -865,7 +880,7 @@ export class GameEngine {
         p.onPole = false;
         p.dazeTimer = 0;
         this.spawnWarpBurst(p.x, p.y - 8);
-        this.audio.warp();
+        this.playSfx('warp');
         this.spawnText(p.x, p.y - 18, 'WARP!', '#c77dff');
       }
       p.heldItem = null;
@@ -883,7 +898,7 @@ export class GameEngine {
       };
       p.ammo -= 1;
       if (p.ammo <= 0) p.heldItem = null;
-      this.audio.hookFire();
+      this.playSfx('hookFire');
       this.spawnText(p.x, p.y - 18, 'HOOK!', '#ffd166');
     }
   }
@@ -1018,7 +1033,7 @@ export class GameEngine {
       spiked: false,
     });
 
-    this.audio.podRelease();
+    this.playSfx('podRelease');
     for (let i = 0; i < 6; i++) {
       this.spawnParticle({
         x: spawnX,
@@ -1037,14 +1052,14 @@ export class GameEngine {
 
   private applyPickup(p: Player, kind: PickupKind, x: number, y: number): void {
     if (kind === 'death') {
-      this.audio.pickup(true);
+      this.playSfx('pickup', true);
       this.spawnText(x, y - 10, 'DEATH POD!', '#ff2e55');
       this.detonate(x, y, 24, false, false);
       this.killPlayer(p, 'DEATH POD!', false);
       return;
     }
 
-    this.audio.pickup(false);
+    this.playSfx('pickup', false);
 
     switch (kind) {
       case 'gun':
@@ -1323,7 +1338,7 @@ export class GameEngine {
   }
 
   private detonate(cx: number, cy: number, radius: number, destroyTiles: boolean, big: boolean): void {
-    this.audio.explosion(big);
+    this.playSfx('explosion', big);
     this.triggerShake(big ? 9 : 6.2, big ? 0.32 : 0.22);
     this.explosions.push({
       x: cx,
@@ -1337,6 +1352,7 @@ export class GameEngine {
     if (destroyTiles) {
       const destroyed = this.arena.destroyTilesInRadius(cx, cy, radius * 0.75);
       for (const tile of destroyed) {
+        this.netDestroyedTiles.push([tile.col, tile.row]);
         for (let k = 0; k < 5; k++) {
           this.spawnParticle({
             x: tile.x + (Math.random() - 0.5) * 10,
@@ -1401,8 +1417,8 @@ export class GameEngine {
     if (inPit) {
       // Track classic FIDS (Falls in the Drink) career stat!
       this.roster.recordFid(p.profileId);
-      this.audio.splash();
-      this.arena.splashGoo(p.x, 145, 4);
+      this.playSfx('splash');
+      this.emitSplash(p.x, 145, 4);
       this.spawnText(p.x, PIT_SURFACE_Y - 14, 'F.I.D.!', '#fff4f8');
       for (let i = 0; i < 20; i++) {
         this.spawnParticle({
@@ -1474,7 +1490,7 @@ export class GameEngine {
     this.roundBanner = `${winner.name.toUpperCase()} WINS ROUND!`;
     this.seriesLine = this.formatSeriesLine();
     this.roundSubtext = loser.deathCause;
-    this.audio.roundWin();
+    this.playSfx('roundWin');
   }
 
   private triggerShake(strength: number, duration: number): void {
@@ -1523,8 +1539,9 @@ export class GameEngine {
   }
 
   private spawnText(x: number, y: number, text: string, color: string): void {
+    const clampedX = Math.max(32, Math.min(GAME_WIDTH - 32, x));
     this.texts.push({
-      x: Math.max(32, Math.min(GAME_WIDTH - 32, x)),
+      x: clampedX,
       y,
       vy: -24,
       text,
@@ -1532,6 +1549,236 @@ export class GameEngine {
       life: 0.85,
       maxLife: 0.85,
     });
+    if (this.mode === 'online') {
+      this.netTextQueue.push({ x: clampedX, y, text, color });
+    }
+  }
+
+  private playSfx(name: string, flag?: boolean): void {
+    this.invokeAudio(name, flag);
+    if (this.mode === 'online') {
+      this.netSfxQueue.push(flag === undefined ? { name } : { name, flag });
+    }
+  }
+
+  private emitSplash(x: number, force: number, spread = 2): void {
+    this.arena.splashGoo(x, force, spread);
+    if (this.mode === 'online') {
+      this.netSplashQueue.push([x, force, spread]);
+    }
+  }
+
+  private invokeAudio(name: string, flag?: boolean): void {
+    switch (name) {
+      case 'jump':
+        this.audio.jump(Boolean(flag));
+        break;
+      case 'bump':
+        this.audio.bump(Boolean(flag));
+        break;
+      case 'shoot':
+        this.audio.shoot();
+        break;
+      case 'podRelease':
+        this.audio.podRelease();
+        break;
+      case 'pickup':
+        this.audio.pickup(Boolean(flag));
+        break;
+      case 'mineDrop':
+        this.audio.mineDrop();
+        break;
+      case 'tntPlace':
+        this.audio.tntPlace();
+        break;
+      case 'grenadeThrow':
+        this.audio.grenadeThrow();
+        break;
+      case 'puckLaunch':
+        this.audio.puckLaunch();
+        break;
+      case 'warp':
+        this.audio.warp();
+        break;
+      case 'hookFire':
+        this.audio.hookFire();
+        break;
+      case 'hookLatch':
+        this.audio.hookLatch();
+        break;
+      case 'zap':
+        this.audio.zap();
+        break;
+      case 'explosion':
+        this.audio.explosion(Boolean(flag));
+        break;
+      case 'splash':
+        this.audio.splash();
+        break;
+      case 'roundStart':
+        this.audio.roundStart();
+        break;
+      case 'roundWin':
+        this.audio.roundWin();
+        break;
+    }
+  }
+
+  // --- ONLINE HOST/GUEST SNAPSHOT SYNC ---
+
+  public exportArenaSnapshot(): ArenaSnapshot {
+    this.netArenaDirty = false;
+    return this.arena.exportSnapshot();
+  }
+
+  public applyArenaSnapshot(snap: ArenaSnapshot): void {
+    this.arena.applySnapshot(snap);
+    this.particles = [];
+    this.texts = [];
+  }
+
+  public exportWorldSnapshot(): WorldSnapshot {
+    const snap: WorldSnapshot = {
+      tick: ++this.netTick,
+      time: this.time,
+      phase: this.phase,
+      roundNumber: this.roundNumber,
+      winTarget: this.winTarget,
+      scores: [this.scores[0], this.scores[1]],
+      winnerId: this.winnerId,
+      roundBanner: this.roundBanner,
+      roundSubtext: this.roundSubtext,
+      seriesLine: this.seriesLine,
+      players: [
+        { ...this.players[0], grapple: this.players[0].grapple ? { ...this.players[0].grapple } : null },
+        { ...this.players[1], grapple: this.players[1].grapple ? { ...this.players[1].grapple } : null },
+      ],
+      spawnerStates: this.arena.spawners.map((s) => ({
+        openAmount: s.openAmount,
+        chargeTimer: s.chargeTimer,
+      })),
+      pods: this.pods.map((p) => ({ ...p })),
+      bullets: this.bullets.map((b) => ({ ...b })),
+      mines: this.mines.map((m) => ({ ...m })),
+      tnts: this.tnts.map((t) => ({ ...t })),
+      grenades: this.grenades.map((g) => ({ ...g })),
+      pucks: this.pucks.map((pk) => ({ ...pk })),
+      explosions: this.explosions.map((e) => ({ ...e })),
+      destroyedTiles: this.netDestroyedTiles,
+      sfx: this.netSfxQueue,
+      splashes: this.netSplashQueue,
+      texts: this.netTextQueue,
+      shakeStrength: this.shakeStrength,
+      shakeTime: this.shakeTime,
+    };
+    this.netDestroyedTiles = [];
+    this.netSfxQueue = [];
+    this.netSplashQueue = [];
+    this.netTextQueue = [];
+    return snap;
+  }
+
+  public applyWorldSnapshot(snap: WorldSnapshot): void {
+    this.mode = 'online';
+    this.time = snap.time;
+    this.phase = snap.phase;
+    this.roundNumber = snap.roundNumber;
+    this.winTarget = snap.winTarget;
+    this.scores = [snap.scores[0], snap.scores[1]];
+    this.winnerId = snap.winnerId;
+    this.roundBanner = snap.roundBanner;
+    this.roundSubtext = snap.roundSubtext;
+    this.seriesLine = snap.seriesLine;
+    this.players = [snap.players[0], snap.players[1]];
+    this.pods = snap.pods;
+    this.bullets = snap.bullets;
+    this.mines = snap.mines;
+    this.tnts = snap.tnts;
+    this.grenades = snap.grenades;
+    this.pucks = snap.pucks;
+    this.explosions = snap.explosions;
+    this.shakeStrength = Math.max(this.shakeStrength, snap.shakeStrength);
+    this.shakeTime = Math.max(this.shakeTime, snap.shakeTime);
+
+    for (let i = 0; i < snap.spawnerStates.length && i < this.arena.spawners.length; i++) {
+      this.arena.spawners[i].openAmount = snap.spawnerStates[i].openAmount;
+      this.arena.spawners[i].chargeTimer = snap.spawnerStates[i].chargeTimer;
+    }
+
+    for (const [col, row] of snap.destroyedTiles) {
+      if (this.arena.tiles[row]?.[col]) {
+        this.arena.tiles[row][col].solid = false;
+        const tx = col * TILE_SIZE + TILE_SIZE / 2;
+        const ty = row * TILE_SIZE + TILE_SIZE / 2;
+        for (let k = 0; k < 4; k++) {
+          this.spawnParticle({
+            x: tx + (Math.random() - 0.5) * 10,
+            y: ty + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 130,
+            vy: -40 - Math.random() * 80,
+            size: 3,
+            color: k % 2 === 0 ? '#8c99b8' : '#4a5678',
+            life: 0.75,
+            maxLife: 0.75,
+            gravity: 340,
+          });
+        }
+      }
+    }
+
+    for (const [sx, force, spread] of snap.splashes) {
+      this.arena.splashGoo(sx, force, spread);
+      for (let i = 0; i < 16; i++) {
+        this.spawnParticle({
+          x: sx + (Math.random() - 0.5) * 12,
+          y: PIT_SURFACE_Y,
+          vx: (Math.random() - 0.5) * 115,
+          vy: -60 - Math.random() * 105,
+          size: 2 + Math.random() * 2,
+          color: i % 3 === 0 ? '#ffd6e8' : '#fff7fb',
+          life: 0.55,
+          maxLife: 0.75,
+          gravity: 340,
+        });
+      }
+    }
+
+    for (const ev of snap.sfx) {
+      this.invokeAudio(ev.name, ev.flag);
+    }
+
+    for (const t of snap.texts) {
+      this.texts.push({
+        x: t.x,
+        y: t.y,
+        vy: -24,
+        text: t.text,
+        color: t.color,
+        life: 0.85,
+        maxLife: 0.85,
+      });
+    }
+  }
+
+  /** Guest runs smooth 60fps local visuals between 30Hz host snapshots. */
+  public stepGuestVisuals(dt: number): void {
+    this.time += dt;
+    this.arena.updateGoo(dt, this.time);
+    if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+    this.updateParticles(dt);
+    this.updateFloatingTexts(dt);
+    this.updateExplosions(dt);
+    // Gentle micro-extrapolation for silky 60fps movement between snapshots
+    if (this.phase === 'fighting') {
+      for (const p of this.players) {
+        if (!p.alive) continue;
+        p.x = Math.max(8, Math.min(GAME_WIDTH - 8, p.x + p.vx * dt * 0.45));
+        p.y += p.vy * dt * 0.45;
+      }
+      for (const b of this.bullets) {
+        b.x += b.vx * dt * 0.5;
+      }
+    }
   }
 
   private updateParticles(dt: number): void {

@@ -5,6 +5,7 @@ import {
   PIT_SURFACE_Y,
   TILE_SIZE,
 } from './tuning';
+import type { ArenaSnapshot } from './net';
 import type { GooBubble, GooColumn, PodSpawner, Pole, TileCell } from './types';
 
 export interface SpawnPoint {
@@ -139,8 +140,12 @@ export class Arena {
     return this.isSolid(col, row);
   }
 
-  public destroyTilesInRadius(cx: number, cy: number, radius: number): Array<{ x: number; y: number }> {
-    const destroyed: Array<{ x: number; y: number }> = [];
+  public destroyTilesInRadius(
+    cx: number,
+    cy: number,
+    radius: number,
+  ): Array<{ col: number; row: number; x: number; y: number }> {
+    const destroyed: Array<{ col: number; row: number; x: number; y: number }> = [];
     const minCol = Math.max(0, Math.floor((cx - radius) / TILE_SIZE));
     const maxCol = Math.min(GRID_COLS - 1, Math.floor((cx + radius) / TILE_SIZE));
     const minRow = Math.max(0, Math.floor((cy - radius) / TILE_SIZE));
@@ -154,11 +159,47 @@ export class Arena {
         const ty = r * TILE_SIZE + TILE_SIZE / 2;
         if (Math.hypot(tx - cx, ty - cy) <= radius + 4) {
           cell.solid = false;
-          destroyed.push({ x: tx, y: ty });
+          destroyed.push({ col: c, row: r, x: tx, y: ty });
         }
       }
     }
     return destroyed;
+  }
+
+  public exportSnapshot(): ArenaSnapshot {
+    let tileMask = '';
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        tileMask += this.tiles[r][c].solid ? '1' : '0';
+      }
+    }
+    return {
+      arenaName: this.arenaName,
+      tileMask,
+      poles: this.poles.map((p) => ({ ...p })),
+      spawners: this.spawners.map((s) => ({ side: s.side, x: s.x, y: s.y })),
+    };
+  }
+
+  public applySnapshot(snap: ArenaSnapshot): void {
+    this.arenaName = snap.arenaName;
+    this.tiles = Array.from({ length: GRID_ROWS }, (_, r) =>
+      Array.from({ length: GRID_COLS }, (_, c) => ({
+        solid: snap.tileMask[r * GRID_COLS + c] === '1',
+        destructible: true,
+        variant: (c + r) % 3,
+      })),
+    );
+    this.poles = snap.poles.map((p) => ({ ...p }));
+    this.spawners = snap.spawners.map((s) => ({
+      side: s.side,
+      x: s.x,
+      y: s.y,
+      openAmount: 0,
+      chargeTimer: 0,
+      pendingKind: null,
+    }));
+    this.initGoo();
   }
 
   public getSafeWarpSpots(): Array<{ x: number; y: number }> {

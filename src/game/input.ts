@@ -115,7 +115,7 @@ export class InputManager {
       const upCodes = singlePlayerShortcuts ? ['KeyW', 'ArrowUp'] : ['KeyW'];
       const downCodes = singlePlayerShortcuts ? ['KeyS', 'ArrowDown'] : ['KeyS'];
       const actionCodes = singlePlayerShortcuts
-        ? ['KeyQ', 'KeyE', 'ShiftLeft', 'Space', 'KeyF']
+        ? ['KeyQ', 'KeyE', 'ShiftLeft', 'Space', 'KeyF', 'Enter', 'Slash']
         : ['KeyQ', 'KeyE', 'ShiftLeft', 'KeyF'];
 
       return {

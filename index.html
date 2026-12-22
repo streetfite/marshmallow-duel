@@ -55,6 +55,9 @@
                 <button class="dos-menu-item primary" id="btn-begin-bot">
                   <span class="oval-cursor"></span> Begin Match (1P vs CPU)
                 </button>
+                <button class="dos-menu-item online-accent" id="btn-online-menu">
+                  <span class="oval-cursor"></span> Online Duel (Room Code)
+                </button>
                 <button class="dos-menu-item" id="btn-begin-local">
                   <span class="oval-cursor"></span> Begin Match (2P Same Keyboard)
                 </button>
@@ -180,6 +183,48 @@
                 </div>
               </div>
             </div>
+            <!-- SCREEN 4: ONLINE ROOM CODE LOBBY (JACKBOX-STYLE) -->
+            <div class="overlay-card dos-gradient-box hidden" id="screen-online">
+              <div class="screen-header">
+                <div>
+                  <div class="eyebrow">PLAY WITH A FRIEND ANYWHERE</div>
+                  <h2 class="screen-title">ONLINE DUEL</h2>
+                </div>
+                <button class="chip" id="btn-back-online">← BACK</button>
+              </div>
+
+              <div class="online-grid">
+                <div class="online-panel">
+                  <div class="panel-heading">HOST A ROOM (RED P1)</div>
+                  <button class="btn-online host" id="btn-create-room">CREATE ROOM CODE</button>
+                  <div class="room-code-box hidden" id="host-code-box">
+                    <div class="micro-label">SHARE THIS 4-LETTER CODE</div>
+                    <div class="room-code-display" id="host-code-display">----</div>
+                    <button class="chip active" id="btn-copy-link">COPY INVITE LINK</button>
+                  </div>
+                  <button class="btn-online start hidden" id="btn-start-online">START DUEL!</button>
+                </div>
+
+                <div class="online-panel">
+                  <div class="panel-heading">JOIN WITH CODE (BLUE P2)</div>
+                  <input
+                    type="text"
+                    id="join-code-input"
+                    class="code-input"
+                    maxlength="4"
+                    placeholder="CODE"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button class="btn-online join" id="btn-join-room">JOIN ROOM</button>
+                  <div class="online-hint">Use WASD or Arrow keys + Q / Space / Enter</div>
+                </div>
+              </div>
+
+              <div class="online-status-bar" id="online-status">
+                Create a 4-letter room code or enter your friend's code to link up!
+              </div>
+            </div>
           </div>
         </div>
       </main>
@@ -189,6 +234,7 @@
         <button class="tool-btn" id="btn-next-arena">New Arena (R)</button>
         <button class="tool-btn" id="btn-mute">Sound: ON (M)</button>
         <button class="tool-btn" id="btn-crt">CRT Glow: ON</button>
+        <span class="net-pill hidden" id="net-pill">ONLINE</span>
       </footer>
     </div>
 
